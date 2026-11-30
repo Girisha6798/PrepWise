@@ -52,8 +52,7 @@ load_dotenv()
 # budget. Falls back to a plain template if no key is set / call fails, so
 # the pipeline never crashes during dev/demo.
 # ---------------------------------------------------------------------------
-GROQ_MODEL_NAME = "llama-3.3-70b-versatile"  # same model Person 1 uses
-
+GROQ_MODEL_NAME = "openai/gpt-oss-120b"
 
 def call_llm(prompt: str, system: Optional[str] = None) -> str:
     api_key = os.environ.get("GROQ_API_KEY")

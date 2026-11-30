@@ -1,3 +1,4 @@
+<!-- <<<<<<< HEAD
 # AI-Powered-Voice-Based-Mock-Interview-Coach
 # Resume NER Training Dataset
 
@@ -54,3 +55,7 @@ Perfect for training NER models on resume data. All annotations are:
 MIT License - Use freely for research and commercial purposes.
 
 
+=======
+# PrepWise
+"PrepWise is an agentic AI interview coach. The user uploads their resume and a job description, the system generates tailored interview questions, the user answers by voice, Whisper transcribes it, and an LLM evaluates the answer and gives feedback. I used RAG so questions and feedback are grounded in the actual resume and JD."
+>>>>>>> girisha/main -->

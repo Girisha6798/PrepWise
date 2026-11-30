@@ -38,6 +38,7 @@ import random
 DOMAIN_COL = "domain"
 DIFFICULTY_COL = "difficulty"
 SKILL_COL = "category"
+QUESTION_COL = "question"
 
 # HR/Technical only, per evaluate_answer()'s domain param. Skews technical
 # since that's the stated core value-add — tune with your team.
@@ -72,20 +73,22 @@ def _next_domain(history: list, domain_mix: dict = DEFAULT_DOMAIN_MIX) -> str:
 
 
 def _target_difficulty(history: list) -> str:
-    """Adaptive difficulty: do well -> go harder, struggle -> ease off."""
+    """Adaptive difficulty based on previous answer scores."""
     avg = _recent_avg_score(history)
+
     if avg >= 7.5:
-        return "hard"
+        return "Hard"
     elif avg >= 4.5:
-        return "medium"
+        return "Medium"
     else:
-        return "easy"
+        return "Easy"
 
 
 def pick_next_question(history: list, resume: dict, jd: dict,
-                        questions_df: pd.DataFrame,
-                        skill_gaps: list = None,
-                        domain_mix: dict = None) -> dict:
+                       questions_df: pd.DataFrame,
+                       skill_gaps: list = None,
+                       domain_mix: dict = None,
+                       job_title: str = None) -> dict:
     """
     Returns a single row (as dict) from questions_df — the next question to
     ask. Also returns "domain" so the caller can pass it straight into
@@ -102,6 +105,14 @@ def pick_next_question(history: list, resume: dict, jd: dict,
     domain_mix = domain_mix or DEFAULT_DOMAIN_MIX
     asked = _asked_ids(history)
     pool = questions_df[~questions_df["question_id"].isin(asked)].copy()
+        # Prefer questions matching the target job role
+    if job_title and "role" in pool.columns:
+        role_matches = pool[
+            pool["role"].str.lower() == job_title.strip().lower()
+        ]
+
+        if not role_matches.empty:
+            pool = role_matches
 
     if pool.empty:
         raise ValueError("No unasked questions remain in unified_questions.csv")

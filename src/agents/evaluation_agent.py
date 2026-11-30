@@ -27,9 +27,7 @@ _client = Groq(api_key=os.getenv("GROQ_API_KEY"))
 
 # Llama 3.3 70B — strong general reasoning, generous free tier on Groq.
 # Swap here if you want to try a different Groq-hosted model.
-GROQ_MODEL_NAME = "llama-3.3-70b-versatile"
-
-
+GROQ_MODEL_NAME = "openai/gpt-oss-120b"
 def _build_prompt(question: str, user_answer: str, context: str) -> str:
     return f"""You are an expert interview coach evaluating a candidate's answer.
 

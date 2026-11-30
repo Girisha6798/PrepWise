@@ -1,3 +1,4 @@
+
 """
 AI Interview Coach — Streamlit Frontend
 
@@ -5,12 +6,11 @@ Run with:
     streamlit run frontend/app.py
 
 Flow:
-    1. User optionally pastes their resume + target job description
-       (used for skill-gap-targeted questioning via resume_jd_matcher.py)
-    2. User starts the interview
-    3. For each question: record/upload an answer -> see transcript,
-       content score, confidence, and combined feedback
-    4. User ends the session -> sees the final summary report
+    1. Upload or paste resume and job description
+    2. Select job role and number of questions
+    3. Start the interview
+    4. Record/upload answers and receive feedback
+    5. View the final summary report
 """
 
 import os
@@ -18,130 +18,417 @@ import sys
 import tempfile
 
 import streamlit as st
+from pypdf import PdfReader
 
-# Make sure the project root is on sys.path so `from src...` imports work
-# regardless of the directory Streamlit is launched from.
+# Make sure project root is on sys.path
 PROJECT_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+
 if PROJECT_ROOT not in sys.path:
     sys.path.insert(0, PROJECT_ROOT)
 
 from src.pipeline.orchestrator import InterviewSession
 
-st.set_page_config(page_title="AI Interview Coach", page_icon="🎤", layout="centered")
+
+st.set_page_config(
+    page_title="AI Interview Coach",
+    page_icon="🎤",
+    layout="centered"
+)
+
 
 # ---------------------------------------------------------------------------
-# Session state setup
+# SESSION STATE SETUP
 # ---------------------------------------------------------------------------
+
 if "session" not in st.session_state:
     st.session_state.session = None
+
 if "current_question" not in st.session_state:
     st.session_state.current_question = None
+
 if "last_result" not in st.session_state:
     st.session_state.last_result = None
+
 if "finished" not in st.session_state:
     st.session_state.finished = False
+
 if "question_count" not in st.session_state:
     st.session_state.question_count = 0
 
+
 st.title("🎤 AI Interview Coach")
-st.caption("Practice mock interviews with AI-driven questions, evaluation, and feedback.")
+st.caption(
+    "Practice mock interviews with AI-driven questions, evaluation, and feedback."
+)
 
 
 # ---------------------------------------------------------------------------
-# SCREEN 1 — Setup (before session starts)
+# SCREEN 1 — SETUP
 # ---------------------------------------------------------------------------
+
 if st.session_state.session is None and not st.session_state.finished:
-    st.subheader("1. (Optional) Personalize your interview")
+
+    st.subheader("1. Enter your Resume and Job Description")
+
     st.write(
-        "Paste your resume and a target job description to have questions "
-        "targeted at your actual skill gaps. Leave blank for a general mix "
-        "of HR and technical questions."
+    "Upload your resume and job description. "
+    "PrepWise will analyze your skills, identify skill gaps, "
+    "and generate relevant interview questions."
     )
 
-    resume_text = st.text_area("Your resume (plain text)", height=150,
-                                placeholder="Paste your resume text here...")
-    jd_text = st.text_area("Target job description (plain text)", height=150,
-                            placeholder="Paste the job description here...")
-    job_title = st.text_input("Job title (optional label)", value="")
+    # ---------------- RESUME PDF UPLOAD ----------------
+
+    uploaded_resume = st.file_uploader(
+        "Upload Resume (PDF)",
+        type=["pdf"],
+        key="resume_pdf"
+    )
+
+    resume_text = ""
+
+    if uploaded_resume is not None:
+        try:
+            pdf_reader = PdfReader(uploaded_resume)
+
+            resume_text = "\n".join(
+                page.extract_text() or ""
+                for page in pdf_reader.pages
+            ).strip()
+
+            if resume_text:
+                st.success(
+                    "Resume PDF uploaded and text extracted successfully!"
+                )
+
+                with st.expander("Preview extracted resume text"):
+                    st.text(resume_text)
+
+            else:
+                st.error(
+                    "No readable text found in this PDF. "
+                    "Please upload a text-based PDF."
+                )
+
+        except Exception as e:
+            st.error(f"Error reading resume PDF: {e}")
+
+    # ---------------- MANUAL RESUME INPUT ----------------
+
+    manual_resume_text = st.text_area(
+        "Or paste your resume text",
+        height=150,
+        placeholder="Paste your resume text here..."
+    )
+
+    # Manual resume text takes priority over PDF text
+    if manual_resume_text.strip():
+        resume_text = manual_resume_text.strip()
+
+    # ---------------- JOB DESCRIPTION PDF UPLOAD ----------------
+
+    st.divider()
+    st.write("Upload your Job Description or paste its text.")
+
+    uploaded_jd = st.file_uploader(
+        "Upload Job Description (PDF)",
+        type=["pdf"],
+        key="jd_pdf"
+    )
+
+    jd_text = ""
+
+    if uploaded_jd is not None:
+        try:
+            jd_reader = PdfReader(uploaded_jd)
+
+            jd_text = "\n".join(
+                page.extract_text() or ""
+                for page in jd_reader.pages
+            ).strip()
+
+            if jd_text:
+                st.success(
+                    "Job Description PDF uploaded successfully!"
+                )
+
+                with st.expander("Preview extracted JD text"):
+                    st.text(jd_text)
+
+            else:
+                st.error(
+                    "No readable text found in this PDF. "
+                    "Please upload a text-based PDF."
+                )
+
+        except Exception as e:
+            st.error(f"Error reading Job Description PDF: {e}")
+
+    # ---------------- MANUAL JD INPUT ----------------
+
+    manual_jd_text = st.text_area(
+        "Or paste your Job Description",
+        height=150,
+        placeholder="Paste your job description here..."
+    )
+
+    # Manual JD text takes priority over PDF text
+    if manual_jd_text.strip():
+        jd_text = manual_jd_text.strip()
+
+  
+    # ---------------- INTERVIEW CONFIGURATION ----------------
 
     st.subheader("2. Start")
-    num_questions = st.slider("Number of questions", min_value=1, max_value=10, value=3)
+
+    num_questions = st.slider(
+        "Number of questions",
+        min_value=1,
+        max_value=10,
+        value=3
+    )
+
+    # ---------------- START INTERVIEW BUTTON ----------------
 
     if st.button("Start Interview", type="primary"):
-        with st.spinner("Setting up your session..."):
-            if resume_text.strip() and jd_text.strip():
+
+        if not resume_text.strip():
+            st.error("Please upload or enter your resume.")
+
+        elif not jd_text.strip():
+            st.error("Please upload or enter the target job description.")
+
+        elif job_title == "Select a role":
+            st.error("Please select your target job role.")
+
+        else:
+            with st.spinner(
+                "Analyzing your resume and job description..."
+            ):
+
                 session = InterviewSession(
-                    resume_text=resume_text,
-                    jd_text=jd_text,
-                    job_title=job_title or "Uploaded JD",
+                    resume_text=resume_text.strip(),
+                    jd_text=jd_text.strip(),
+                    job_title="",
                 )
+
                 if session.match_info:
                     st.success(
-                        f"Resume/JD match score: {session.match_info['match_score']}% — "
-                        f"targeting: {', '.join(session.skill_gaps) or 'no specific gaps found'}"
+                        f"Resume/JD match score: "
+                        f"{session.match_info['match_score']}% — "
+                        f"targeting: "
+                        f"{', '.join(session.skill_gaps) or 'no specific gaps found'}"
                     )
-            else:
-                session = InterviewSession()
 
-        st.session_state.session = session
-        st.session_state.target_questions = num_questions
-        st.session_state.question_count = 0
-        st.session_state.current_question = session.next_question()
-        st.rerun()
+                st.session_state.session = session
+                st.session_state.target_questions = num_questions
+                st.session_state.question_count = 0
+                st.session_state.current_question = session.next_question()
+
+            st.rerun()
 
 
 # ---------------------------------------------------------------------------
-# SCREEN 2 — Active interview (question -> answer -> feedback loop)
+# SCREEN 2 — ACTIVE INTERVIEW
 # ---------------------------------------------------------------------------
+
 elif st.session_state.session is not None and not st.session_state.finished:
+
     session = st.session_state.session
     q = st.session_state.current_question
 
-    st.subheader(f"Question {st.session_state.question_count + 1} of {st.session_state.target_questions}")
+    # ---------------- RESUME-JD SKILL GAP ANALYSIS ----------------
+
+    if session.match_info:
+
+        match_info = session.match_info
+
+        matched_skills = match_info.get("matched_skills", [])
+        missing_skills = match_info.get("missing_skills", [])
+        match_score = match_info.get("match_score", 0)
+
+        total_required_skills = (
+            len(matched_skills) + len(missing_skills)
+        )
+
+        if total_required_skills > 0:
+            skill_coverage = (
+                len(matched_skills) / total_required_skills
+            ) * 100
+        else:
+            skill_coverage = 0
+
+        with st.expander(
+            "📊 Resume–JD Skill Gap Analysis",
+            expanded=(
+                st.session_state.question_count == 0
+                and st.session_state.last_result is None
+            )
+        ):
+
+            st.subheader("Resume–Job Description Match")
+
+            col1, col2, col3 = st.columns(3)
+
+            with col1:
+                st.metric(
+                    "Semantic Similarity",
+                    f"{match_score:.2f}%"
+                )
+
+            with col2:
+                st.metric(
+                    "Matched Skills",
+                    len(matched_skills)
+                )
+
+            with col3:
+                st.metric(
+                    "Missing Skills",
+                    len(missing_skills)
+                )
+
+            st.write("**Required skill coverage**")
+
+            if total_required_skills > 0:
+                st.progress(skill_coverage / 100)
+                st.write(f"{skill_coverage:.1f}%")
+            else:
+                st.info(
+                    "No recognized skills from the current skill "
+                    "dictionary were found in the job description."
+                )
+
+            st.divider()
+
+            st.write("**✅ Skills you already have**")
+
+            if matched_skills:
+                st.success(", ".join(matched_skills))
+            else:
+                st.info("No matching skills detected.")
+
+            st.write("**⚠️ Skills you need to improve**")
+
+            if missing_skills:
+                for skill in missing_skills:
+                    st.write(f"• {skill}")
+            else:
+                st.success(
+                    "All recognized job-description skills "
+                    "were found in your resume!"
+                )
+
+            if missing_skills:
+                st.write("**Recommended preparation areas**")
+
+                for skill in missing_skills:
+                    st.write(
+                        f"• Revise {skill} and practise "
+                        f"interview questions related to it."
+                    )
+
+            st.caption(
+                "Note: Skill coverage is based on recognized skills "
+                "from the current skill dictionary. Semantic similarity "
+                "is a separate resume/JD text similarity measure."
+            )
+
+    # --------------------------------------------------------------
+
+    st.subheader(
+        f"Question {st.session_state.question_count + 1} "
+        f"of {st.session_state.target_questions}"
+    )
+
     st.info(f"**[{q['domain']}]** {q['question']}")
 
     if st.session_state.last_result is None:
-        # --- Waiting for an answer ---
+
+        # Waiting for an answer
         st.write("Record your answer:")
+
         audio_value = st.audio_input("Record your answer")
 
         st.write("— or upload a .wav file instead:")
-        uploaded_file = st.file_uploader("Upload answer audio", type=["wav"])
+
+        uploaded_file = st.file_uploader(
+            "Upload answer audio",
+            type=["wav"]
+        )
 
         audio_bytes = None
+
         if audio_value is not None:
             audio_bytes = audio_value.read()
+
         elif uploaded_file is not None:
             audio_bytes = uploaded_file.read()
 
-        if audio_bytes and st.button("Submit Answer", type="primary"):
-            with st.spinner("Transcribing and evaluating your answer..."):
-                with tempfile.NamedTemporaryFile(suffix=".wav", delete=False) as tmp:
+        if audio_bytes and st.button(
+            "Submit Answer",
+            type="primary"
+        ):
+
+            with st.spinner(
+                "Transcribing and evaluating your answer..."
+            ):
+
+                with tempfile.NamedTemporaryFile(
+                    suffix=".wav",
+                    delete=False
+                ) as tmp:
+
                     tmp.write(audio_bytes)
                     tmp_path = tmp.name
 
-                result = session.submit_answer(audio_path=tmp_path)
-                os.unlink(tmp_path)
+                try:
+                    result = session.submit_answer(
+                        audio_path=tmp_path
+                    )
+                finally:
+                    if os.path.exists(tmp_path):
+                        os.unlink(tmp_path)
 
             st.session_state.last_result = result
             st.rerun()
 
     else:
-        # --- Showing feedback for the answer just submitted ---
+
+        # Showing feedback for the submitted answer
         result = st.session_state.last_result
 
         st.write("**Your answer (transcribed):**")
         st.write(result["transcript"])
 
         col1, col2 = st.columns(2)
+
         with col1:
-            score = result["evaluation_result"].get("content_score")
-            st.metric("Content Score", f"{score}/10" if score is not None else "N/A")
+            score = result["evaluation_result"].get(
+                "content_score"
+            )
+
+            st.metric(
+                "Content Score",
+                f"{score}/10" if score is not None else "N/A"
+            )
+
         with col2:
             if result["confidence_result"]:
+
                 label = result["confidence_result"]["confidence_label"]
-                conf_pct = result["confidence_result"]["confidence_scores"].get(label, 0) * 100
-                st.metric("Delivery", label.capitalize(), f"{conf_pct:.0f}% confidence")
+
+                conf_pct = (
+                    result["confidence_result"]["confidence_scores"].get(
+                        label, 0
+                    ) * 100
+                )
+
+                st.metric(
+                    "Delivery",
+                    label.capitalize(),
+                    f"{conf_pct:.0f}% confidence"
+                )
+
             else:
                 st.metric("Delivery", "N/A")
 
@@ -149,63 +436,118 @@ elif st.session_state.session is not None and not st.session_state.finished:
         st.write(result["feedback_result"]["feedback_text"])
 
         with st.expander("See detailed breakdown"):
+
             st.json(result["evaluation_result"])
+
             if result["confidence_result"]:
                 st.json(result["confidence_result"])
 
         st.divider()
 
         col_a, col_b = st.columns(2)
+
         with col_a:
-            if st.session_state.question_count + 1 < st.session_state.target_questions:
+
+            if (
+                st.session_state.question_count + 1
+                < st.session_state.target_questions
+            ):
+
                 if st.button("Next Question →", type="primary"):
+
                     st.session_state.question_count += 1
-                    st.session_state.current_question = session.next_question()
+
+                    st.session_state.current_question = (
+                        session.next_question()
+                    )
+
                     st.session_state.last_result = None
+
                     st.rerun()
+
         with col_b:
+
             if st.button("End Interview"):
+
                 st.session_state.finished = True
+
                 st.rerun()
 
-        if st.session_state.question_count + 1 >= st.session_state.target_questions:
-            st.info("That was your last question. Click **End Interview** to see your summary.")
+        if (
+            st.session_state.question_count + 1
+            >= st.session_state.target_questions
+        ):
+
+            st.info(
+                "That was your last question. "
+                "Click **End Interview** to see your summary."
+            )
 
 
 # ---------------------------------------------------------------------------
-# SCREEN 3 — Final summary report
+# SCREEN 3 — FINAL SUMMARY REPORT
 # ---------------------------------------------------------------------------
+
 elif st.session_state.finished:
+
     st.subheader("📊 Your Interview Summary")
 
     summary = st.session_state.session.get_summary()
 
     col1, col2 = st.columns(2)
-    with col1:
-        st.metric("Average Content Score", f"{summary.get('avg_content_score', 'N/A')}/10")
-    with col2:
-        conf = summary.get("avg_confidence_score")
-        st.metric("Average Confidence", f"{conf*100:.0f}%" if conf is not None else "N/A")
 
-    st.write(f"**Overall assessment:** {summary.get('role_fit_note', '')}")
+    with col1:
+        st.metric(
+            "Average Content Score",
+            f"{summary.get('avg_content_score', 'N/A')}/10"
+        )
+
+    with col2:
+
+        conf = summary.get("avg_confidence_score")
+
+        st.metric(
+            "Average Confidence",
+            f"{conf * 100:.0f}%" if conf is not None else "N/A"
+        )
+
+    st.write(
+        f"**Overall assessment:** "
+        f"{summary.get('role_fit_note', '')}"
+    )
 
     if summary.get("strengths"):
-        st.success(f"**Strengths:** {', '.join(summary['strengths'])}")
+        st.success(
+            f"**Strengths:** {', '.join(summary['strengths'])}"
+        )
+
     if summary.get("weaknesses"):
-        st.warning(f"**Areas to improve:** {', '.join(summary['weaknesses'])}")
+        st.warning(
+            f"**Areas to improve:** {', '.join(summary['weaknesses'])}"
+        )
 
     st.write("**Score by domain:**")
-    st.bar_chart(summary.get("domain_breakdown", {}))
+
+    st.bar_chart(
+        summary.get("domain_breakdown", {})
+    )
 
     if st.session_state.session.match_info:
+
         st.write("**Resume/JD match info:**")
-        st.json(st.session_state.session.match_info)
+
+        st.json(
+            st.session_state.session.match_info
+        )
 
     st.divider()
+
     if st.button("Start New Interview"):
+
         st.session_state.session = None
         st.session_state.current_question = None
         st.session_state.last_result = None
         st.session_state.finished = False
         st.session_state.question_count = 0
+
         st.rerun()

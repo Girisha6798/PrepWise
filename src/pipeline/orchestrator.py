@@ -112,6 +112,7 @@ class InterviewSession:
         self.history = []          # feeds pick_next_question()
         self.session_records = []  # feeds build_summary_report()
         self.domain_mix = domain_mix
+        self.job_title = job_title
 
         self.match_info = None
         self.skill_gaps = []
@@ -137,6 +138,7 @@ class InterviewSession:
             questions_df=self.questions_df,
             skill_gaps=self.skill_gaps,
             domain_mix=self.domain_mix,
+            job_title=self.job_title,
         )
         self.current_question = row
         return row
